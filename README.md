@@ -1,3 +1,227 @@
+# Office Metadata Cleaner — `office_meta_cleaner.py`
+
+The program removes information about the **author** and **last saved by** from
+Word / Excel / PowerPoint files. It works the same on **Windows** and
+**Linux (including ALT Linux)**, with a whole folder (including subfolders) and
+with individual files.
+
+**Key point: the interface is the browser.** The program starts a local web
+server (Python standard library only) and opens a page in the browser, so the
+GUI works "out of the box" on both systems **without installing anything** — you
+only need Python 3.8+ and a browser (present by default on Windows and ALT Linux).
+
+For Office files (`.docx`/`.xlsx`/`.pptx` and their variants) no external
+libraries are needed. PDF and images are cleaned optionally (`pypdf`, `Pillow`).
+
+---
+
+## System requirements
+
+| Component | Windows | ALT Linux / Linux |
+|---|---|---|
+| Python | 3.8+ ([python.org](https://www.python.org/downloads/), check **"Add python.exe to PATH"**) | 3.8+ (usually already installed: `python3 --version`) |
+| Browser | present (Edge) | present (Firefox, etc.) |
+| Libraries for Office | not needed | not needed |
+| PDF / images (optional) | `pip install pypdf Pillow` | `pip3 install --user pypdf Pillow` |
+
+---
+
+## Run
+
+### Windows
+
+Double-click **`office_meta_cleaner.bat`** — the browser will open with the interface.
+Or in the command line:
+
+```bat
+python office_meta_cleaner.py
+```
+
+### ALT Linux / Linux
+
+```bash
+chmod +x office_meta_cleaner.sh
+./office_meta_cleaner.sh            # the browser will open with the interface
+# or
+python3 office_meta_cleaner.py
+```
+
+Console mode (without the browser) is still available: pass a path as an argument —
+`python3 office_meta_cleaner.py "~/Documents" -r`.
+
+---
+
+## Interface (browser)
+
+The interface has two modes:
+
+### 1. Clean in place (by path)
+Enter a path to a folder or file → "Show files" / "Check" / "Clean".
+Files are modified on disk; backups are created in `_backup` before modification.
+
+### 2. Process copies (without touching the originals)
+Drag files or a folder into the window (or select via the buttons) → "Clean and download".
+Files are uploaded to the local server (`127.0.0.1`), cleaned, and you download
+an archive with the result. **Originals on disk are not modified.**
+
+Nothing is sent to the internet — the server listens only on the local address
+`127.0.0.1`, and requests are protected by a random token.
+
+The **"Shut down"** button stops the server (or just close the tab and press
+Ctrl+C in the terminal).
+
+> If you want the old tkinter window: `python office_meta_cleaner.py --gui`
+> (works where tkinter is installed; on Windows it is available out of the box).
+
+---
+
+## Quick start (console)
+
+| What you need | Windows | Linux |
+|---|---|---|
+| Web interface | `python office_meta_cleaner.py` | `python3 office_meta_cleaner.py` |
+| Clean a folder | `python office_meta_cleaner.py "C:\Docs"` | `python3 office_meta_cleaner.py ~/Docs` |
+| Folder + subfolders | add `-r` | add `-r` |
+| Only show the plan | add `-n` | add `-n` |
+| Only author and "last saved by" | add `--only-author` | add `--only-author` |
+| Test the program | `python office_meta_cleaner.py --self-test` | `python3 office_meta_cleaner.py --self-test` |
+
+---
+
+## What exactly is removed
+
+### Author and "last saved by"
+* `docProps/core.xml` — `<dc:creator>` (Author), `<cp:lastModifiedBy>` (Last saved by),
+  `<cp:revision>`
+* `docProps/app.xml` — `<LastModifiedBy>` (author of the last save)
+* `xl/workbook.xml` — the `userId` attribute (who last saved the Excel workbook)
+* docx, comments and revisions: `w:author`/`w:initials` in `word/comments.xml` etc.;
+  `w:author` in `w:ins`/`w:del` (track changes) inside `word/document.xml`,
+  headers/footers and footnotes; `word/people.xml`; footnotes `footnotes.xml`/`endnotes.xml`
+
+### Other document properties
+* `core.xml` — title, subject, keywords, category, description, status,
+  version, creation/modification dates
+* `app.xml` — Company, Manager, template,
+  application name and version (`Application`, `AppVersion`), hyperlink base
+* `docProps/custom.xml` — all custom properties
+
+### Traces of edits
+* `word/settings.xml` — `w:rsid*`, `w:documentProtection`, `w:writeProtection`
+* `word/document.xml`, headers/footers, footnotes — attributes `w:rsidR`, `w:rsidRDefault`,
+  `w:rsidP`, `w:rsidTr` and others; dangling references in `mc:Ignorable`
+
+### Additionally (`--extended` / checkbox in the interface)
+* **Windows (NTFS)**: the "file from the internet" mark (`Zone.Identifier`) and other
+  alternate streams; reset of the file owner — "Author" in Explorer properties.
+  This step is not performed on Linux (no NTFS attributes).
+* images (jpg/png/tiff/webp) — EXIF, XMP, IPTC, PNG text chunks
+* PDF — `/Author`, `/Creator`, `/Producer`, `/Title`, XMP metadata
+
+---
+
+## Command-line parameters
+
+| Parameter | Meaning |
+|---|---|
+| `paths` | files and/or folders; without them the web interface opens |
+| `--web` | open the web interface in the browser (default) |
+| `--gui` | open the tkinter window (if installed) |
+| `-r`, `--recursive` | traverse folders including all subfolders |
+| `-n`, `--dry-run` | only show the plan, change nothing |
+| `--only-author` | remove only the author and "last saved by" |
+| `--keep-timestamps` | keep creation/modification dates in the properties |
+| `--extended` | NTFS attributes (Windows), image EXIF, PDF metadata |
+| `--no-backup` | do not create backups |
+| `--backup-dir FOLDER` | where to put backups (default: `_backup` nearby) |
+| `--json` | report in JSON format |
+| `-v`, `--verbose` | full list of removed fields |
+| `-q`, `--quiet` | summary only |
+| `--self-test` | self-test on temporary files |
+| `--version` | program version |
+
+Exit codes: `0` — success, `1` — there were errors on files, `2` — no suitable
+files found, `3` — failed to open the graphical window (tkinter).
+
+---
+
+## Backups
+
+Before modifying a file ("in place" mode), a copy is created with dates preserved:
+
+```
+Documents/Report.docx        →  Documents/_backup/Report.docx
+Documents/2024/Estimate.docx →  Documents/2024/_backup/Estimate.docx
+```
+
+* The `_backup` folder is skipped during scanning — a re-run will not touch the copies.
+* Disable backups: `--no-backup` (in the interface — the "Backups" checkbox).
+* The file is overwritten safely: first a temporary copy next to it, then it takes
+  the place of the original. If the file is open in Office with a lock — you will
+  get an error asking to close it.
+
+---
+
+## Examples
+
+```bash
+# See what would be removed from a folder with subfolders
+python3 office_meta_cleaner.py ~/Reports -r -n -v
+
+# Clean a folder, backups nearby
+python3 office_meta_cleaner.py ~/Reports -r
+
+# Remove only the author, keep document dates
+python3 office_meta_cleaner.py ~/Reports -r --only-author --keep-timestamps
+
+# JSON report for further processing
+python3 office_meta_cleaner.py ~/Reports -r --json > report.json
+```
+
+---
+
+## Supported formats
+
+| Format | What happens |
+|---|---|
+| `.docx` `.docm` `.dotx` `.dotm` | full cleaning: properties, comments, revisions, `people.xml`, footnotes, `rsid` |
+| `.xlsx` `.xlsm` `.xltx` `.xltm` | full cleaning |
+| `.pptx` `.pptm` `.potx` `.ppsx` | full cleaning |
+| `.pdf` | requires `pypdf` |
+| `.jpg` `.jpeg` `.png` `.tif` `.tiff` `.webp` | requires `Pillow` |
+| `.doc` `.xls` `.ppt` (old binary) | not supported — save in the new format |
+
+The other parts of the document archive (text, styles, images, relationships,
+`[Content_Types].xml`) are not modified, namespace prefixes are preserved —
+the document opens in Office as usual.
+
+---
+
+## Verification
+
+```bash
+python3 office_meta_cleaner.py --self-test
+```
+
+The self-test builds documents with fictional names and verifies the cleaning of
+Word/Excel/PowerPoint, backup creation, a re-run (which finds nothing left)
+and the preservation of namespace prefixes.
+
+---
+
+## Notes and limitations
+
+* A cleaned document cannot be "un-cleaned" — restore from `_backup`.
+* PDF is rebuilt by the `pypdf` library: page content is preserved, but with
+  very complex files (signatures, interactive forms) check the result on a copy.
+* Images are re-saved during cleaning, the size may change (JPEG — quality 95).
+* Resetting the file owner (`--extended`, Windows/NTFS only) may fail without
+  administrator rights — the program will note this in the report.
+* Author information inside the document text itself, in headers/footers or in
+  the names of embedded objects is not searched for — the program cleans file properties.
+
+---
+
 # Очистка метаданных Office — `office_meta_cleaner.py`
 
 Программа удаляет из файлов Word / Excel / PowerPoint сведения об **авторе** и о том,
