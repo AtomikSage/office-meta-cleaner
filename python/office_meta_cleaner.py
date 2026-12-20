@@ -2038,20 +2038,28 @@ def run_web_gui(args=None) -> int:
             self._send(200, data, "application/zip",
                        [("Content-Disposition", 'attachment; filename="cleaned.zip"')])
 
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server = http.server.ThreadingHTTPServer(
+        ("127.0.0.1", int(os.environ.get("EMBED_PORT", "0"))), Handler)
     server.token = token
     server.upload_dir = upload_dir
     port = server.server_address[1]
     url = "http://127.0.0.1:%d/?token=%s" % (port, token)
 
     print("Очистка метаданных Office — веб-интерфейс.")
-    print("Открываю в браузере: %s" % url)
-    try:
-        opened = webbrowser.open(url)
-    except Exception:
-        opened = False
-    if not opened:
-        print("Не удалось открыть браузер автоматически — скопируйте адрес в браузер вручную.")
+    if os.environ.get("EMBEDDED"):
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                               "_url_%s.txt" % os.environ.get("EMBED_PORT", "0")),
+                  "w", encoding="utf-8") as fh:
+            fh.write(url)
+        print("Встроенный режим, адрес: %s" % url)
+    else:
+        print("Открываю в браузере: %s" % url)
+        try:
+            opened = webbrowser.open(url)
+        except Exception:
+            opened = False
+        if not opened:
+            print("Не удалось открыть браузер автоматически — скопируйте адрес в браузер вручную.")
     print("Для завершения закройте вкладку и нажмите Ctrl+C, либо нажмите «Завершить» в интерфейсе.")
     # heartbeat: пока открыта вкладка, браузер стучится каждые 3 сек;
     # нет стука 15 сек — выключаемся сами

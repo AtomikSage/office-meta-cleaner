@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Очистка метаданных Office</title>
+<style>
+:root{--accent:#388bfd;--bg:#0d1117;--card:rgba(22,27,34,.92);--line:#30363d;--text:#e6edf3;--muted:#8b949e;--ok:#3fb950;--err:#f85149}
+*{box-sizing:border-box}
+body{margin:0;font-family:'Segoe UI',system-ui,-apple-system,Roboto,Arial,sans-serif;background:radial-gradient(1200px 600px at 20% 10%,#1b2a4a 0%,#0d1117 55%);color:var(--text);line-height:1.45;min-height:100vh}
+header{background:linear-gradient(135deg,#0d1117,#161b22);border-bottom:1px solid var(--line);color:#fff;padding:18px 22px}
+header h1{margin:0 0 4px;font-size:20px;color:#79c0ff}
+header p{margin:0;font-size:13px;color:var(--muted)}
+main{max-width:960px;margin:18px auto;padding:0 14px 60px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin-bottom:14px;box-shadow:0 10px 30px rgba(0,0,0,.45);backdrop-filter:blur(8px)}
+.card h2{margin:0 0 10px;font-size:15px;color:#79c0ff}
+label.chk{display:flex;align-items:center;gap:8px;font-size:13.5px;padding:3px 0;cursor:pointer;color:var(--text)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:2px 14px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}
+input[type=text]{flex:1;min-width:240px;padding:9px 10px;border:1px solid var(--line);border-radius:7px;font-size:13.5px;background:#0d1117;color:var(--text)}
+input[type=text]:focus{outline:none;border-color:var(--accent)}
+input[type=checkbox]{accent-color:#1f6feb;width:15px;height:15px}
+button{border:1px solid var(--line);background:#21262d;color:#c9d1d9;border-radius:7px;padding:8px 13px;font-size:13.5px;cursor:pointer;transition:.15s}
+button:hover{background:#30363d}
+button.primary{background:linear-gradient(135deg,#1f6feb,#388bfd);border:none;color:#fff;font-weight:600}
+button.primary:hover{background:linear-gradient(135deg,#388bfd,#58a6ff)}
+button:disabled{opacity:.5;cursor:not-allowed}
+#dropzone{border:2px dashed var(--line);border-radius:10px;padding:22px;text-align:center;color:var(--muted);font-size:14px;transition:.15s}
+#dropzone.over{border-color:var(--accent);background:rgba(31,111,235,.12)}
+#file-list{margin-top:10px;font-size:13px}
+.file-row{padding:3px 0;border-bottom:1px dotted var(--line)}
+.status{font-size:13px;margin-bottom:4px}
+.status .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:middle}
+.dot.ok{background:var(--ok)}.dot.no{background:var(--err)}
+.hint{color:var(--muted);font-size:12.5px;margin:8px 0 0}
+pre#log{background:#010409;border:1px solid var(--line);color:#7ee787;font-family:Consolas,monospace;border-radius:8px;padding:12px;font-size:12.5px;max-height:320px;overflow:auto;white-space:pre-wrap;word-break:break-word}
+.footer{display:flex;justify-content:flex-end;margin-top:10px}
+a{color:#58a6ff}
+</style>
+</head>
+<body>
+<header>
+<h1>Очистка метаданных Office</h1>
+<p>Удаляет автора и «кем сохранено» из Word / Excel / PowerPoint. Работает локально (127.0.0.1), файлы никуда не отправляются.</p>
+</header>
+<main>
+  <div class="card">
+    <h2>Что удалять</h2>
+    <div class="grid">
+      <label class="chk"><input type="checkbox" id="opt-author" checked> Автор и «Кем сохранено»</label>
+      <label class="chk"><input type="checkbox" id="opt-docprops" checked> Свойства документа (название, тема, даты…)</label>
+      <label class="chk"><input type="checkbox" id="opt-revisions" checked> Следы правок (rsid, примечания, защита)</label>
+      <label class="chk"><input type="checkbox" id="opt-custom" checked> Настраиваемые свойства (custom.xml)</label>
+      <label class="chk"><input type="checkbox" id="opt-extended"> Дополнительно: EXIF картинок, PDF (нужны pypdf/Pillow)</label>
+      <label class="chk"><input type="checkbox" id="opt-keep-dates"> Сохранять даты документа</label>
+      <label class="chk"><input type="checkbox" id="opt-backup" checked> Резервные копии (только при очистке «на месте»)</label>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>1. Очистить на месте (по пути)</h2>
+    <div class="row">
+      <input type="text" id="path-input" placeholder="Путь к папке или файлу, например C:\Документы или /home/user/Документы">
+      <label class="chk"><input type="checkbox" id="opt-recursive" checked> Включая подпапки</label>
+    </div>
+    <div class="row">
+      <button id="btn-scan">Показать файлы</button>
+      <button id="btn-preview">Проверить (ничего не менять)</button>
+      <button id="btn-clean" class="primary">Очистить</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>2. Обработать копии (не трогая оригиналы)</h2>
+    <div id="dropzone">Перетащите сюда файлы или папку<br>или
+      <button id="btn-pick-files" type="button">выберите файлы</button>
+      <button id="btn-pick-folder" type="button">выберите папку</button>
+    </div>
+    <div id="file-list"></div>
+    <div class="row">
+      <button id="btn-upload-preview" disabled>Проверить</button>
+      <button id="btn-upload-clean" class="primary" disabled>Очистить и скачать</button>
+      <button id="btn-reset" disabled>Очистить список</button>
+    </div>
+    <p class="hint">Файлы загружаются на локальный сервер, очищаются, и вы скачиваете архив с результатом. Оригиналы на диске не изменяются.</p>
+  </div>
+
+  <div class="card">
+    <h2>Отчёт</h2>
+    <pre id="log"></pre>
+    <div class="footer"><button id="btn-shutdown">Завершить</button></div>
+  </div>
+</main>
+<input type="file" id="file-input" multiple hidden>
+<input type="file" id="folder-input" webkitdirectory hidden>
+<script>
+const TOKEN = new URLSearchParams(location.search).get('token') || '';
+const $ = id => document.getElementById(id);
+const logEl = $('log');
+function log(s){ logEl.textContent += s + '\n'; logEl.scrollTop = logEl.scrollHeight; }
+function fmtSize(n){
+  if(n < 1024) return n + ' Б';
+  const u = ['КБ','МБ','ГБ'];
+  let v = n, i = -1;
+  do { v /= 1024; i++; } while(v >= 1024 && i < u.length - 1);
+  return v.toFixed(1) + ' ' + u[i];
+}
+async function api(path, body){
+  const r = await fetch(path, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json', 'X-OMC-Token': TOKEN},
+    body: body === undefined ? undefined : JSON.stringify(body)
+  });
+  const ct = r.headers.get('content-type') || '';
+  let data = {};
+  if(ct.indexOf('application/json') !== -1) data = await r.json().catch(()=>({}));
+  if(!r.ok) throw new Error(data.error || ('HTTP ' + r.status));
+  return data;
+}
+function opts(){
+  return {
+    author: $('opt-author').checked,
+    docprops: $('opt-docprops').checked,
+    revisions: $('opt-revisions').checked,
+    custom: $('opt-custom').checked,
+    extended: $('opt-extended').checked,
+    backup: $('opt-backup').checked,
+    recursive: $('opt-recursive').checked,
+    keep_timestamps: $('opt-keep-dates').checked
+  };
+}
+function renderReport(summary, files){
+  log('Итог: файлов ' + summary.total + ' | очищено ' + (summary.cleaned + summary.planned)
+    + ' | без изменений ' + summary.unchanged + ' | пропущено ' + summary.skipped + ' | ошибок ' + summary.errors);
+  (files || []).forEach(f => {
+    const st = {cleaned:'ОЧИЩЕН', planned:'БУДЕТ ОЧИЩЕН', unchanged:'без изменений', skipped:'пропущен', error:'ОШИБКА'}[f.status] || f.status;
+    log('[' + st + '] ' + f.path);
+    (f.removed || []).forEach(r => log('    - ' + r));
+    (f.messages || []).forEach(m => log('    ' + m));
+  });
+}
+function pathVal(){ return $('path-input').value.trim(); }
+
+$('btn-scan').onclick = async () => {
+  const p = pathVal(); if(!p){ log('Введите путь к папке или файлу.'); return; }
+  log('Сканирование: ' + p);
+  try {
+    const r = await api('/api/scan', {paths:[p], recursive: $('opt-recursive').checked});
+    log('Найдено файлов: ' + r.count);
+    r.files.forEach(f => log('  - ' + f.path + ' (' + f.kind + ')'));
+  } catch(e){ log('Ошибка: ' + e.message); }
+};
+$('btn-preview').onclick = () => runPath(true);
+$('btn-clean').onclick = async () => {
+  const p = pathVal(); if(!p){ log('Введите путь.'); return; }
+  const msg = 'Очистить на месте?\n\nФайл(ы) будут изменены. ' + ($('opt-backup').checked ? 'Перед изменением создаются резервные копии в папке _backup.' : 'ВНИМАНИЕ: резервные копии отключены.');
+  if(!confirm(msg)) return;
+  await runPath(false);
+};
+async function runPath(dry){
+  const p = pathVal(); if(!p){ log('Введите путь.'); return; }
+  log(dry ? 'Проверка (файлы не меняются)…' : 'Очистка…');
+  try {
+    const r = await api(dry ? '/api/preview' : '/api/clean', {paths:[p], options: opts()});
+    renderReport(r.summary, r.files);
+  } catch(e){ log('Ошибка: ' + e.message); }
+}
+
+let selected = [];
+function addFiles(list){
+  for(const f of list) selected.push({file: f, rel: f.webkitRelativePath || f.name});
+  renderList();
+}
+function renderList(){
+  const box = $('file-list');
+  box.innerHTML = '';
+  let total = 0;
+  selected.forEach(s => {
+    total += s.file.size;
+    const d = document.createElement('div');
+    d.className = 'file-row';
+    d.textContent = s.rel + '  (' + fmtSize(s.file.size) + ')';
+    box.appendChild(d);
+  });
+  $('btn-upload-clean').disabled = selected.length === 0;
+  $('btn-upload-preview').disabled = selected.length === 0;
+  $('btn-reset').disabled = selected.length === 0;
+  if(selected.length) log('Выбрано файлов: ' + selected.length + ' (' + fmtSize(total) + ')');
+}
+$('btn-pick-files').onclick = () => $('file-input').click();
+$('file-input').onchange = e => { addFiles(e.target.files); e.target.value = ''; };
+$('btn-pick-folder').onclick = () => $('folder-input').click();
+$('folder-input').onchange = e => { addFiles(e.target.files); e.target.value = ''; };
+$('btn-reset').onclick = async () => {
+  selected = []; $('file-list').innerHTML = '';
+  try { await api('/api/reset'); } catch(e) {}
+  log('Список очищен.');
+};
+const dz = $('dropzone');
+['dragover','dragenter'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.add('over'); }));
+['dragleave','drop'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.remove('over'); }));
+dz.addEventListener('drop', async e => {
+  e.preventDefault();
+  const items = e.dataTransfer.items;
+  if(!items) return;
+  const out = [];
+  for(const item of items){
+    const entry = item.webkitGetAsEntry ? item.webkitGetAsEntry() : null;
+    if(entry) await collectEntry(entry, '', out);
+    else { const f = item.getAsFile ? item.getAsFile() : null; if(f) out.push({file: f, rel: f.name}); }
+  }
+  out.forEach(o => selected.push(o));
+  renderList();
+});
+async function collectEntry(entry, base, out){
+  if(entry.isFile){
+    out.push({file: await new Promise(res => entry.file(res)), rel: base ? (base + '/' + entry.name) : entry.name});
+  } else if(entry.isDirectory){
+    const reader = entry.createReader();
+    let batch;
+    do {
+      batch = await new Promise(res => reader.readEntries(res));
+      for(const e of batch) await collectEntry(e, base ? (base + '/' + entry.name) : entry.name, out);
+    } while(batch.length);
+  }
+}
+async function uploadAll(){
+  await api('/api/reset');
+  for(let i = 0; i < selected.length; i++){
+    const s = selected[i];
+    log('Загрузка ' + (i+1) + '/' + selected.length + ': ' + s.rel);
+    const r = await fetch('/api/upload', {
+      method: 'POST',
+      headers: {'X-OMC-Token': TOKEN, 'X-Rel-Path': encodeURIComponent(s.rel)},
+      body: s.file
+    });
+    if(!r.ok){
+      const j = await r.json().catch(()=>({}));
+      throw new Error(j.error || ('Ошибка загрузки ' + r.status));
+    }
+  }
+}
+$('btn-upload-preview').onclick = async () => {
+  if(!selected.length) return;
+  try {
+    await uploadAll();
+    const r = await api('/api/process-uploaded', {files: selected.map(s => s.rel), options: opts(), dry_run: true});
+    renderReport(r.summary, r.files);
+  } catch(e){ log('Ошибка: ' + e.message); }
+};
+$('btn-upload-clean').onclick = async () => {
+  if(!selected.length) return;
+  try {
+    await uploadAll();
+    log('Очистка…');
+    const r = await fetch('/api/process-uploaded', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json', 'X-OMC-Token': TOKEN},
+      body: JSON.stringify({files: selected.map(s => s.rel), options: opts(), dry_run: false})
+    });
+    const ct = r.headers.get('content-type') || '';
+    if(ct.indexOf('application/zip') !== -1){
+      const blob = await r.blob();
+      downloadBlob(blob, 'очищенные_файлы.zip');
+      log('Готово. Скачан архив с очищенными файлами.');
+    } else {
+      const j = await r.json().catch(()=>({}));
+      if(!r.ok) throw new Error(j.error || ('HTTP ' + r.status));
+      renderReport(j.summary, j.files);
+    }
+  } catch(e){ log('Ошибка: ' + e.message); }
+};
+function downloadBlob(blob, name){
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 8000);
+}
+$('btn-shutdown').onclick = async () => {
+  try { await api('/api/shutdown'); } catch(e) {}
+  log('Сервер остановлен. Вкладку можно закрыть.');
+};
+setInterval(() => { try { fetch('/api/heartbeat'); } catch(e) {} }, 3000);
+</script>
+</body>
+</html>
